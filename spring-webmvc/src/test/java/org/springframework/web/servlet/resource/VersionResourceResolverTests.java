@@ -155,6 +155,98 @@ public class VersionResourceResolverTests {
 	}
 
 	@Test
+	public void resolveResourceIgnoresInvalidPathAfterVersionRemoved() throws Exception {
+		String versionFile = "bar-version.css";
+		String version = "version";
+		// removing the version yields a path that was never validated as a request path
+		String file = "../testsecret/secret.txt";
+		Resource expected = new ClassPathResource("testsecret/secret.txt", getClass());
+		given(this.chain.resolveResource(null, versionFile, this.locations)).willReturn(null);
+		given(this.chain.resolveResource(null, file, this.locations)).willReturn(expected);
+		given(this.versionStrategy.extractVersion(versionFile)).willReturn(version);
+		given(this.versionStrategy.removeVersion(versionFile, version)).willReturn(file);
+		given(this.versionStrategy.getResourceVersion(expected)).willReturn(version);
+
+		this.resolver.setStrategyMap(Collections.singletonMap("/**", this.versionStrategy));
+		assertNull(this.resolver.resolveResourceInternal(null, versionFile, this.locations, this.chain));
+		verify(this.chain, never()).resolveResource(null, file, this.locations);
+	}
+
+	@Test
+	public void resolveResourceIgnoresProtectedPathAfterVersionRemoved() throws Exception {
+		String versionFile = "bar-version.css";
+		String version = "version";
+		Resource expected = new ClassPathResource("test/bar.css", getClass());
+		this.resolver.setStrategyMap(Collections.singletonMap("/**", this.versionStrategy));
+
+		// both the canonical and the lower case form must be rejected
+		for (String file : new String[] {"WEB-INF/web.xml", "web-inf/web.xml", "META-INF/MANIFEST.MF", "meta-inf/manifest.mf"}) {
+			reset(this.chain, this.versionStrategy);
+			given(this.chain.resolveResource(null, versionFile, this.locations)).willReturn(null);
+			given(this.chain.resolveResource(null, file, this.locations)).willReturn(expected);
+			given(this.versionStrategy.extractVersion(versionFile)).willReturn(version);
+			given(this.versionStrategy.removeVersion(versionFile, version)).willReturn(file);
+			given(this.versionStrategy.getResourceVersion(expected)).willReturn(version);
+
+			assertNull(file, this.resolver.resolveResourceInternal(null, versionFile, this.locations, this.chain));
+			verify(this.chain, never()).resolveResource(null, file, this.locations);
+		}
+	}
+
+	@Test
+	public void resolveResourceIgnoresEscapedInvalidPathAfterVersionRemoved() throws Exception {
+		String versionFile = "bar-version.css";
+		String version = "version";
+		String file = "%2E%2E/testsecret/secret.txt";
+		Resource expected = new ClassPathResource("testsecret/secret.txt", getClass());
+		given(this.chain.resolveResource(null, versionFile, this.locations)).willReturn(null);
+		given(this.chain.resolveResource(null, file, this.locations)).willReturn(expected);
+		given(this.versionStrategy.extractVersion(versionFile)).willReturn(version);
+		given(this.versionStrategy.removeVersion(versionFile, version)).willReturn(file);
+		given(this.versionStrategy.getResourceVersion(expected)).willReturn(version);
+
+		this.resolver.setStrategyMap(Collections.singletonMap("/**", this.versionStrategy));
+		assertNull(this.resolver.resolveResourceInternal(null, versionFile, this.locations, this.chain));
+		verify(this.chain, never()).resolveResource(null, file, this.locations);
+	}
+
+	@Test
+	public void resolveResourceIgnoresEmptyPathAfterVersionRemoved() throws Exception {
+		String versionFile = "-version";
+		String version = "version";
+		given(this.chain.resolveResource(null, versionFile, this.locations)).willReturn(null);
+		given(this.versionStrategy.extractVersion(versionFile)).willReturn(version);
+		given(this.versionStrategy.removeVersion(versionFile, version)).willReturn("");
+
+		this.resolver.setStrategyMap(Collections.singletonMap("/**", this.versionStrategy));
+		assertNull(this.resolver.resolveResourceInternal(null, versionFile, this.locations, this.chain));
+		verify(this.chain, never()).resolveResource(null, "", this.locations);
+	}
+
+	@Test
+	public void resolveResourceRemovesContentVersionOnlyOnce() throws Exception {
+		String version = "e36d2e05253c6c7085a91522ce43a0b4";
+		// every occurrence of "-{version}" removed would yield "///host/share/foo.css"
+		// and "web-inf/secret.txt" respectively
+		String[] versionFiles = new String[] {
+				"-" + version + "/-" + version + "/-" + version + "/host/share/foo-" + version + ".css",
+				"web-" + version + "-inf/secret-" + version + ".txt"};
+		String[] expectedFiles = new String[] {
+				"-" + version + "/-" + version + "/-" + version + "/host/share/foo.css",
+				"web-" + version + "-inf/secret.txt"};
+		String[] forbiddenFiles = new String[] {"///host/share/foo.css", "web-inf/secret.txt"};
+		this.resolver.addContentVersionStrategy("/**");
+
+		for (int i = 0; i < versionFiles.length; i++) {
+			reset(this.chain);
+			assertNull(versionFiles[i],
+					this.resolver.resolveResourceInternal(null, versionFiles[i], this.locations, this.chain));
+			verify(this.chain, times(1)).resolveResource(null, expectedFiles[i], this.locations);
+			verify(this.chain, never()).resolveResource(null, forbiddenFiles[i], this.locations);
+		}
+	}
+
+	@Test
 	public void getStrategyForPath() throws Exception {
 		Map<String, VersionStrategy> strategies = new HashMap<>();
 		VersionStrategy jsStrategy = mock(VersionStrategy.class);
